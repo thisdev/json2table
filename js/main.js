@@ -1,84 +1,180 @@
-// Helper function: Formats values for table display
-function formatValue(value) {
-    if (Array.isArray(value)) {
-        return `<ul contenteditable="true" class="array-list">${value.map(v => `<li>${v}</li>`).join('')}</ul>`;
-    }
-    if (value === null) return 'null';
-    if (typeof value === 'string') return `"${value}"`;
-    return value;
+const PER_PAGE = 50;
+
+// Helper function: Escapes text before it is written into the table markup
+function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, char => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[char]));
 }
 
-// Helper function: Converts values back to their original type
-function parseValue(value) {
+// Helper function: True for objects that are not arrays and not null
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Helper function: Formats a leaf value for table display (strings keep their quotes
+// so the type stays visible and editable)
+function formatLeaf(value) {
+    if (value === null) return 'null';
+    if (typeof value === 'string') return `"${value}"`;
+    return String(value);
+}
+
+// Helper function: Converts an edited cell text back to its original type
+function parseLeaf(text) {
+    const value = text.trim();
     if (value === 'null') return null;
     if (value === 'true') return true;
     if (value === 'false') return false;
-    if (value.startsWith('"') && value.endsWith('"')) {
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
         return value.slice(1, -1);
     }
-    if (value.startsWith('<ul') && value.endsWith('</ul>')) {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(value, 'text/html');
-        return Array.from(doc.querySelectorAll('.array-list li')).map(li => parseValue(li.textContent));
-    }
-    if (!isNaN(value) && value.trim() !== '') return Number(value);
+    const number = Number(value);
+    if (value !== '' && Number.isFinite(number)) return number;
     return value;
 }
 
-// Helper function: Sets nested values in an object
-function setNestedValue(obj, path, value) {
-    const parts = path.split('.');
-    let current = obj;
-    for (let i = 0; i < parts.length - 1; i++) {
-        if (!(parts[i] in current)) current[parts[i]] = {};
-        current = current[parts[i]];
-    }
-    current[parts[parts.length - 1]] = value;
+// Generates the markup for any value: nested table, list or editable leaf
+function renderValue(value) {
+    if (Array.isArray(value)) return renderArray(value);
+    if (isPlainObject(value)) return `<div class="nested">${renderObject(value)}</div>`;
+    return escapeHtml(formatLeaf(value));
 }
 
-// Generates nested table HTML
-function generateNestedTable(data, prefix = '') {
-    let table = '<table><tr>';
+// Arrays become lists; lists of plain values stay editable as a whole so
+// entries can be added or removed, arrays of objects nest a table per entry
+function renderArray(array) {
+    const allScalar = array.every(item => !Array.isArray(item) && !isPlainObject(item));
+    const items = array.map(item => {
+        if (Array.isArray(item) || isPlainObject(item)) {
+            return `<li>${renderValue(item)}</li>`;
+        }
+        const editable = allScalar ? '' : ' contenteditable="true"';
+        return `<li${editable}>${escapeHtml(formatLeaf(item))}</li>`;
+    }).join('');
+    return `<ul class="array-list"${allScalar ? ' contenteditable="true"' : ''}>${items}</ul>`;
+}
+
+// Objects become a two row table; the key is kept on the cell so parsing back
+// never has to guess from header text
+function renderObject(data) {
     const keys = Object.keys(data);
-    table += keys.map(key => `<th>${prefix}${key}</th>`).join('') + '</tr><tr>';
-    keys.forEach(key => {
+    const head = keys.map(key => `<th>${escapeHtml(key)}</th>`).join('');
+    const body = keys.map(key => {
         const value = data[key];
-        if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-            table += `<td><div class="nested">${generateNestedTable(value, `${key}.`)}</div></td>`;
-        } else {
-            table += `<td contenteditable="true">${formatValue(value)}</td>`;
+        const editable = (Array.isArray(value) || isPlainObject(value)) ? '' : ' contenteditable="true"';
+        return `<td data-key="${escapeHtml(key)}"${editable}>${renderValue(value)}</td>`;
+    }).join('');
+    return `<table><thead><tr>${head}</tr></thead><tbody><tr>${body}</tr></tbody></table>`;
+}
+
+// A top level entry: objects get their key table, arrays and plain values get
+// a single "value" column so they survive the round trip as well
+function renderItem(item) {
+    if (isPlainObject(item)) return renderObject(item);
+    const editable = Array.isArray(item) ? '' : ' contenteditable="true"';
+    return `<table><thead><tr><th>value</th></tr></thead>`
+        + `<tbody><tr><td class="value-cell"${editable}>${renderValue(item)}</td></tr></tbody></table>`;
+}
+
+// Reads a single cell or list entry back into a JSON value
+function parseValueCell(cell) {
+    const nestedTable = cell.querySelector(':scope > .nested > table');
+    if (nestedTable) return parseObjectTable(nestedTable);
+
+    const list = cell.querySelector(':scope > ul.array-list');
+    if (list) return parseArrayList(list);
+
+    return parseLeaf(cell.textContent);
+}
+
+// Reads an object table; only its own body row is used, nested tables are
+// handled by the recursion and never leak into this level
+function parseObjectTable(table) {
+    const obj = {};
+    const row = table.tBodies[0] && table.tBodies[0].rows[0];
+    if (!row) return obj;
+
+    Array.from(row.cells).forEach(cell => {
+        obj[cell.dataset.key] = parseValueCell(cell);
+    });
+    return obj;
+}
+
+// Reads a list back into an array
+function parseArrayList(list) {
+    return Array.from(list.children)
+        .filter(node => node.tagName === 'LI')
+        .map(item => parseValueCell(item));
+}
+
+// Reads a top level entry
+function parseItem(table) {
+    const valueCell = table.querySelector(':scope > tbody > tr > td.value-cell');
+    if (valueCell) return parseValueCell(valueCell);
+    return parseObjectTable(table);
+}
+
+// Writes the edits of the currently rendered page back into the full data set,
+// so nothing is lost when paging or filtering
+function commitVisibleEdits() {
+    if (!Array.isArray(window.currentData)) return;
+
+    document.querySelectorAll('#tableContainer .table-wrapper').forEach(wrapper => {
+        const index = Number(wrapper.dataset.index);
+        const table = wrapper.querySelector(':scope > table');
+        if (table && Number.isInteger(index)) {
+            window.currentData[index] = parseItem(table);
         }
     });
-    return table + '</tr></table>';
 }
 
 // Pagination and table rendering
-function renderTable(data, page = 1, perPage = 50) {
+function renderTable(data, page = 1, perPage = PER_PAGE) {
     const tableContainer = document.getElementById('tableContainer');
     const pagination = document.getElementById('pagination');
-    const start = (page - 1) * perPage;
-    const end = start + perPage;
-    const paginatedData = data.slice(start, end);
-    
-    let html = '';
-    paginatedData.forEach((item, idx) => {
-        html += `<div class="table-wrapper">${generateNestedTable(item)}</div>`;
-    });
-    tableContainer.innerHTML = html;
+    const totalPages = Math.max(1, Math.ceil(data.length / perPage));
+    const currentPage = Math.min(Math.max(1, page), totalPages);
+    const start = (currentPage - 1) * perPage;
+    const paginatedData = data.slice(start, start + perPage);
+
+    window.currentPage = currentPage;
+    tableContainer.innerHTML = paginatedData.map((item, idx) =>
+        `<div class="table-wrapper" data-index="${start + idx}">${renderItem(item)}</div>`
+    ).join('');
 
     // Pagination controls
     pagination.innerHTML = '';
     if (data.length > perPage) {
-        const totalPages = Math.ceil(data.length / perPage);
-        pagination.innerHTML = `
-            <button ${page === 1 ? 'disabled' : ''} onclick="renderTable(window.currentData, ${page - 1})">Prev</button>
-            <span>Page ${page} of ${totalPages}</span>
-            <button ${page === totalPages ? 'disabled' : ''} onclick="renderTable(window.currentData, ${page + 1})">Next</button>
-        `;
+        const goToPage = target => {
+            commitVisibleEdits();
+            renderTable(window.currentData, target, perPage);
+        };
+
+        const prev = document.createElement('button');
+        prev.textContent = 'Prev';
+        prev.disabled = currentPage === 1;
+        prev.addEventListener('click', () => goToPage(currentPage - 1));
+
+        const label = document.createElement('span');
+        label.textContent = ` Page ${currentPage} of ${totalPages} `;
+
+        const next = document.createElement('button');
+        next.textContent = 'Next';
+        next.disabled = currentPage === totalPages;
+        next.addEventListener('click', () => goToPage(currentPage + 1));
+
+        pagination.append(prev, label, next);
     }
+
+    filterTable();
 }
 
-// Toggle save/export buttons and email field visibility
+// Toggle save/export buttons visibility
 function toggleButtons(show) {
     const buttons = ['saveFormattedBtn', 'saveMinifiedBtn', 'exportCsvBtn'];
     buttons.forEach(id => document.getElementById(id).style.display = show ? 'inline-block' : 'none');
@@ -88,7 +184,7 @@ function toggleButtons(show) {
 function convertToTable() {
     const jsonInput = document.getElementById('jsonInput');
     const errorDiv = document.getElementById('error');
-    
+
     try {
         const data = JSON.parse(jsonInput.value);
         window.currentData = Array.isArray(data) ? data : [data];
@@ -97,81 +193,63 @@ function convertToTable() {
         errorDiv.textContent = '';
         toggleButtons(true);
     } catch (error) {
-        errorDiv.textContent = `Error at position ${error.message.match(/\d+/) || 'unknown'}: ${error.message}`;
+        errorDiv.textContent = `Invalid JSON: ${error.message}`;
         document.getElementById('tableContainer').innerHTML = '';
+        document.getElementById('pagination').innerHTML = '';
+        window.currentData = null;
         toggleButtons(false);
     }
 }
 
 // Save changes back to JSON
 function saveChanges(formatted) {
-    const tables = document.querySelectorAll('.table-wrapper table');
-    if (!tables.length || !window.originalStructure) {
-        document.getElementById('error').textContent = 'No table or original JSON available';
+    const errorDiv = document.getElementById('error');
+    if (!window.currentData) {
+        errorDiv.textContent = 'No table or original JSON available';
         return;
     }
 
-    const updatedArray = Array.from(tables).map(table => parseNestedTable(table, ''));
-    const result = Array.isArray(window.originalStructure) ? updatedArray : updatedArray[0];
-    document.getElementById('jsonInput').value = JSON.stringify(result, null, formatted ? 2 : null);
+    commitVisibleEdits();
+    const result = Array.isArray(window.originalStructure) ? window.currentData : window.currentData[0];
+    document.getElementById('jsonInput').value = JSON.stringify(result, null, formatted ? 2 : 0);
+    errorDiv.textContent = '';
 }
 
-// Parse nested tables recursively with full path
-function parseNestedTable(table, prefix = '') {
-    const headers = Array.from(table.querySelectorAll('th')).map(th => th.textContent.replace(prefix, ''));
-    const cells = Array.from(table.querySelectorAll('td'));
-    const obj = {};
+// Asks the backend whether this email has completed the payment
+function checkPaymentStatus(email) {
+    return fetch(`check_payment.php?email=${encodeURIComponent(email)}`)
+        .then(response => response.json());
+}
 
-    headers.forEach((header, index) => {
-        const cell = cells[index];
-        if (cell.querySelector('.nested')) {
-            const nestedTable = cell.querySelector('table');
-            const nestedValue = parseNestedTable(nestedTable, `${header}.`);
-            setNestedValue(obj, header, nestedValue);
-        } else {
-            const value = parseValue(cell.innerHTML);
-            setNestedValue(obj, header, value);
+// Builds the CSV text from the current data set
+function buildCsv(rows) {
+    // Flatten nested objects, keep arrays as JSON so no information is lost
+    const flatten = (obj, prefix = '') => {
+        const result = {};
+        for (const [key, value] of Object.entries(obj)) {
+            const newKey = prefix ? `${prefix}.${key}` : key;
+            if (isPlainObject(value)) {
+                Object.assign(result, flatten(value, newKey));
+            } else {
+                result[newKey] = value;
+            }
         }
+        return result;
+    };
+
+    const cell = value => {
+        if (value === null || value === undefined) return '';
+        if (typeof value === 'object') return JSON.stringify(value);
+        return String(value);
+    };
+
+    const flatData = rows.map(item => isPlainObject(item) ? flatten(item) : { value: item });
+    const columns = [...new Set(flatData.flatMap(Object.keys))];
+    const csv = [columns.map(col => `"${col.replace(/"/g, '""')}"`).join(',')];
+    flatData.forEach(obj => {
+        csv.push(columns.map(col => `"${cell(obj[col]).replace(/"/g, '""')}"`).join(','));
     });
-
-    return obj;
-}
-
-// Enhanced value parser for arrays and objects
-function parseValue(value) {
-    if (value === 'null') return null;
-    if (value === 'true') return true;
-    if (value === 'false') return false;
-    if (value.startsWith('"') && value.endsWith('"')) return value.slice(1, -1);
-    if (value.startsWith('<ul') && value.endsWith('</ul>')) {
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(value, 'text/html');
-        return Array.from(doc.querySelectorAll('.array-list li')).map(li => parseValue(li.textContent));
-    }
-    if (!isNaN(value) && value.trim() !== '') return Number(value);
-    return value;
-}
-
-// Set nested value with array support
-function setNestedValue(obj, path, value) {
-    const parts = path.split('.');
-    let current = obj;
-
-    for (let i = 0; i < parts.length - 1; i++) {
-        const part = parts[i];
-        const nextPart = parts[i + 1];
-        if (!(part in current)) {
-            current[part] = /^\d+$/.test(nextPart) ? [] : {};
-        }
-        current = current[part];
-    }
-
-    const lastPart = parts[parts.length - 1];
-    if (Array.isArray(current) && /^\d+$/.test(lastPart)) {
-        current[parseInt(lastPart)] = value;
-    } else {
-        current[lastPart] = value;
-    }
+    return csv.join('\n');
 }
 
 // Export to CSV with payment check
@@ -179,7 +257,7 @@ function exportToCSV() {
     const errorDiv = document.getElementById('error');
     const premiumSection = document.getElementById('premiumSection');
     const kofiLink = document.getElementById('kofiLink');
-    const email = document.getElementById('userEmail').value;
+    const email = document.getElementById('userEmail').value.trim();
 
     if (!window.currentData) {
         errorDiv.textContent = 'No data to export!';
@@ -195,39 +273,22 @@ function exportToCSV() {
     }
 
     // Set Ko-fi link with email and return URL
-    kofiLink.href = `https://ko-fi.com/s/453f86f84a?email=${encodeURIComponent(email)}&return_url=${encodeURIComponent(window.location.origin + '/success.php?email=' + encodeURIComponent(email))}`;
+    const returnUrl = window.location.origin + '/success.php?email=' + encodeURIComponent(email);
+    kofiLink.href = `https://ko-fi.com/s/453f86f84a?email=${encodeURIComponent(email)}`
+        + `&return_url=${encodeURIComponent(returnUrl)}`;
     kofiLink.style.display = 'inline';
 
-    // Check payment status via fetch
-    fetch(`/check_payment.php?email=${encodeURIComponent(email)}`)
-        .then(response => response.json())
+    checkPaymentStatus(email)
         .then(data => {
             if (data.paid) {
-                // Flatten nested objects for CSV export
-                const flatten = (obj, prefix = '') => {
-                    const result = {};
-                    for (const [key, value] of Object.entries(obj)) {
-                        const newKey = prefix ? `${prefix}.${key}` : key;
-                        if (value && typeof value === 'object' && !Array.isArray(value)) {
-                            Object.assign(result, flatten(value, newKey));
-                        } else {
-                            result[newKey] = value;
-                        }
-                    }
-                    return result;
-                };
-                const flatData = window.currentData.map(item => flatten(item));
-                const columns = [...new Set(flatData.flatMap(Object.keys))];
-                const csv = [columns.join(',')];
-                flatData.forEach(obj => csv.push(columns.map(col => `"${(obj[col] || '').toString().replace(/"/g, '""')}"`).join(',')));
-                
-                // Create and download CSV file
-                const blob = new Blob([csv.join('\n')], { type: 'text/csv' });
+                commitVisibleEdits();
+                const blob = new Blob([buildCsv(window.currentData)], { type: 'text/csv' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
                 a.download = 'table.csv';
                 a.click();
+                URL.revokeObjectURL(url);
                 errorDiv.textContent = '';
                 premiumSection.style.display = 'none';
             } else if (data.status === 'pending') {
@@ -239,41 +300,29 @@ function exportToCSV() {
         .catch(error => errorDiv.textContent = 'Error: ' + error.message);
 }
 
-// Filter table
+// Filter table: highlights matching values and hides entries without a match
 function filterTable() {
     const filter = document.getElementById('filterInput').value.toLowerCase().trim();
-    const cells = document.querySelectorAll('.table-wrapper td');
-    
-    if (filter === '') {
+
+    document.querySelectorAll('#tableContainer .table-wrapper').forEach(wrapper => {
+        const cells = wrapper.querySelectorAll('td, li');
+
+        if (filter === '') {
+            wrapper.style.display = '';
+            cells.forEach(cell => cell.classList.remove('filtered', 'highlight'));
+            return;
+        }
+
+        let hasMatch = false;
         cells.forEach(cell => {
-            cell.classList.remove('filtered', 'highlight');
+            // Only leaf cells carry a value of their own
+            const isLeaf = !cell.querySelector('table, ul.array-list');
+            const matches = isLeaf && cell.textContent.toLowerCase().includes(filter);
+            cell.classList.toggle('highlight', matches);
+            cell.classList.toggle('filtered', isLeaf && !matches);
+            if (matches) hasMatch = true;
         });
-        return;
-    }
-
-    cells.forEach(cell => {
-        const text = cell.textContent.toLowerCase();
-        if (text.includes(filter)) {
-            cell.classList.remove('filtered');
-            cell.classList.add('highlight');
-        } else {
-            cell.classList.add('filtered');
-            cell.classList.remove('highlight');
-        }
-    });
-
-    // Filter nested tables
-    const nestedCells = document.querySelectorAll('.nested td');
-    nestedCells.forEach(cell => {
-        const text = cell.textContent.toLowerCase();
-        if (text.includes(filter)) {
-            cell.classList.remove('filtered');
-            cell.classList.add('highlight');
-            cell.closest('.table-wrapper').style.display = '';
-        } else {
-            cell.classList.add('filtered');
-            cell.classList.remove('highlight');
-        }
+        wrapper.style.display = hasMatch ? '' : 'none';
     });
 }
 
@@ -312,7 +361,9 @@ function setupDragAndDrop() {
         e.preventDefault();
         dropZone.classList.remove('dragover');
         const file = e.dataTransfer.files[0];
-        if (file && file.type === 'application/json') {
+        // Some systems report an empty or generic type for .json files
+        const isJson = file && (file.type === 'application/json' || /\.json$/i.test(file.name));
+        if (isJson) {
             const reader = new FileReader();
             reader.onload = (event) => {
                 jsonInput.value = event.target.result;
@@ -333,10 +384,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const jsonInput = document.getElementById('jsonInput');
     jsonInput.value = '';
     jsonInput.placeholder = `Place your JSON here or drag & drop a .json file...
-    
+
 Offline JSON2Table editor tool:
 - handles JSON arrays, nested objects
-- converts JSON to editable table 
+- converts JSON to editable table
 - edit table and save as formatted or minified JSON`;
 
     toggleButtons(false);
@@ -365,19 +416,29 @@ Offline JSON2Table editor tool:
     document.getElementById('saveMinifiedBtn').addEventListener('click', () => saveChanges(false));
     document.getElementById('exportCsvBtn').addEventListener('click', exportToCSV);
     document.getElementById('toggleThemeBtn').addEventListener('click', toggleTheme);
+    document.getElementById('filterInput').addEventListener('input', filterTable);
 
-    const filterInput = document.getElementById('filterInput');
-    if (filterInput) {
-        filterInput.addEventListener('input', filterTable);
-    } else {
-        console.error('Filter input element not found!');
-    }
-
-    // Reset BMC link and error on email input
-    document.getElementById('userEmail').addEventListener('input', () => {
+    // Show the Ko-fi link only once an email is entered
+    const userEmail = document.getElementById('userEmail');
+    userEmail.addEventListener('input', () => {
+        document.getElementById('kofiLink').style.display = userEmail.value.trim() ? 'inline' : 'none';
         document.getElementById('error').textContent = '';
-        document.getElementById('bmcLink').style.display = 'none';
     });
+
+    // Coming back from the payment provider: prefill the email and report the status
+    const emailParam = new URLSearchParams(window.location.search).get('email');
+    if (emailParam) {
+        userEmail.value = emailParam;
+        document.getElementById('premiumSection').style.display = 'block';
+        document.getElementById('kofiLink').style.display = 'inline';
+        checkPaymentStatus(emailParam)
+            .then(data => {
+                document.getElementById('error').textContent = data.paid
+                    ? 'Payment confirmed. Convert your JSON and click "Export as CSV".'
+                    : 'Payment not confirmed yet. Unlocking takes up to 12 hours.';
+            })
+            .catch(() => {});
+    }
 
     document.getElementById('sampleJsonBtn').addEventListener('click', () => {
         const sampleJson = [
@@ -480,21 +541,4 @@ Offline JSON2Table editor tool:
         ];
         document.getElementById('jsonInput').value = JSON.stringify(sampleJson, null, 2);
     });
-});
-
-// Show Ko-fi link only when email is entered
-document.getElementById('userEmail').addEventListener('input', () => {
-    const email = document.getElementById('userEmail').value;
-    document.getElementById('kofiLink').style.display = email ? 'inline' : 'none';
-    document.getElementById('error').textContent = '';
-});
-
-// Auto-check payment status on page load if email is in URL
-document.addEventListener('DOMContentLoaded', () => {
-    const urlParams = new URLSearchParams(window.location.search);
-    const email = urlParams.get('email');
-    if (email) {
-        document.getElementById('userEmail').value = email;
-        exportToCSV(); // Trigger payment check automatically
-    }
 });

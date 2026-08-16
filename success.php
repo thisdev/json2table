@@ -1,8 +1,9 @@
 <?php
 include 'config.php';
 
-// Sanitize the email from the GET parameter
-$email = filter_var($_GET['email'] ?? '', FILTER_SANITIZE_EMAIL);
+// Sanitize and validate the email from the GET parameter
+$email = filter_var(trim($_GET['email'] ?? ''), FILTER_SANITIZE_EMAIL);
+$email = filter_var($email, FILTER_VALIDATE_EMAIL);
 
 if ($email) {
     echo "<h1>Thank You for Your Payment!</h1>";

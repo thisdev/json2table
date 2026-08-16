@@ -2,8 +2,9 @@
 header('Content-Type: application/json');
 include 'config.php';
 
-// Sanitize email input for security and GDPR compliance
-$email = filter_var($_GET['email'] ?? '', FILTER_SANITIZE_EMAIL);
+// Sanitize and validate email input for security and GDPR compliance
+$email = filter_var(trim($_GET['email'] ?? ''), FILTER_SANITIZE_EMAIL);
+$email = filter_var($email, FILTER_VALIDATE_EMAIL);
 
 if (!$email) {
     echo json_encode(['paid' => false, 'status' => 'no_email', 'error' => 'No email provided']);

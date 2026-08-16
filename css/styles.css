@@ -165,11 +165,11 @@ button:disabled {
     color: var(--text-color);
 }
 
-td.filtered {
+td.filtered, li.filtered {
     opacity: 0.3;
 }
 
-td.highlight {
+td.highlight, li.highlight {
     background-color: var(--highlight-bg);
     transition: background-color 0.3s;
 }
@@ -205,6 +205,19 @@ th {
 
 .nested {
     margin: 5px;
+}
+
+.nested table {
+    margin: 0;
+}
+
+.array-list {
+    margin: 0;
+    padding-left: 20px;
+}
+
+.array-list > li {
+    padding: 2px 0;
 }
 
 .error {
