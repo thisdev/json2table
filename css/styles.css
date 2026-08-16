@@ -1,35 +1,74 @@
 :root {
+    --font-ui: Arial, Helvetica, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
     --bg-color: #ffffff;
     --text-color: #333333;
+    --muted-color: #5a616d;
     --border-color: #dddddd;
     --input-bg: #ffffff;
     --input-border: #dddddd;
-    --button-bg: #4CAF50;
-    --button-hover: #45a049;
+    --button-bg: #3b5bdb;
+    --button-hover: #364fc7;
+    --button-text: #ffffff;
+    --button-disabled: #c3c8cc;
+    --surface: #f1f2f3;
+    --surface-hover: #e6e8ea;
     --table-header-bg: #f5f5f5;
     --error-bg: #ffebee;
     --error-text: #d32f2f;
     --footer-bg: #f5f5f5;
-    --link-color: #4CAF50;
-    --link-hover: #45a049;
+    --link-color: #3b5bdb;
+    --link-hover: #364fc7;
     --highlight-bg: #fff3cd; /* Light Mode Highlight */
+    --cell-hover: rgba(59, 91, 219, 0.10);
+    --focus-color: #3b5bdb;
+
+    /* Value types */
+    --key-color: #374151;
+    --type-string: #1b7f4b;
+    --type-number: #b4531a;
+    --type-boolean: #7a3fbf;
+    --type-null: #5a616d;
+
+    /* Nesting levels, depth shown as area instead of another frame */
+    --nest-1: #fafafa;
+    --nest-2: #f2f3f4;
+    --nest-3: #eaecee;
 }
 
 html.dark-mode {
     --bg-color: #1a1a1a;
     --text-color: #e0e0e0;
+    --muted-color: #9ca3af;
     --border-color: #444444;
     --input-bg: #2a2a2a;
     --input-border: #555555;
-    --button-bg: #388e3c;
-    --button-hover: #2e7d32;
+    --button-bg: #4263eb;
+    --button-hover: #3b5bdb;
+    --button-text: #ffffff;
+    --button-disabled: #3a3f45;
+    --surface: #262626;
+    --surface-hover: #303030;
     --table-header-bg: #333333;
     --error-bg: #4a2c2c;
     --error-text: #ff9999;
     --footer-bg: #2a2a2a;
-    --link-color: #66bb6a;
-    --link-hover: #4caf50;
-    --highlight-bg: #4caf50; /* Dark Mode Highlight */
+    --link-color: #8da2fb;
+    --link-hover: #adbcfc;
+    --highlight-bg: #5a4a1f; /* Dark Mode Highlight */
+    --cell-hover: rgba(141, 162, 251, 0.16);
+    --focus-color: #8da2fb;
+
+    --key-color: #cbd5e1;
+    --type-string: #7ec699;
+    --type-number: #e5a06b;
+    --type-boolean: #c792ea;
+    --type-null: #9099a3;
+
+    --nest-1: #202020;
+    --nest-2: #262626;
+    --nest-3: #2d2d2d;
 }
 
 html, body {
@@ -41,14 +80,14 @@ html, body {
 body {
     display: flex;
     flex-direction: column;
-    font-family: Arial, sans-serif;
+    font-family: var(--font-ui);
     min-height: 100vh;
     background-color: var(--bg-color);
     color: var(--text-color);
 }
 
 .content {
-    flex: 1;
+    flex: 0 0 auto;
     width: 95%;
     max-width: 1400px;
     margin: 0 auto;
@@ -61,6 +100,12 @@ body {
     justify-content: space-between;
     align-items: center;
     margin-bottom: 20px;
+}
+
+h1 {
+    font-size: 26px;
+    letter-spacing: -0.01em;
+    margin: 0;
 }
 
 #toggleThemeBtn {
@@ -78,12 +123,20 @@ body {
     border: 2px dashed var(--border-color);
     border-radius: 4px;
     padding: 10px;
+    box-sizing: border-box;
     transition: border-color 0.3s;
+}
+
+.textarea-container label {
+    display: block;
+    font-size: 13px;
+    color: var(--muted-color);
+    margin-bottom: 6px;
 }
 
 .textarea-container.dragover {
     border-color: var(--button-bg);
-    background-color: rgba(76, 175, 80, 0.1);
+    background-color: var(--cell-hover);
 }
 
 textarea {
@@ -92,9 +145,9 @@ textarea {
     padding: 15px;
     border: 1px solid var(--input-border);
     border-radius: 4px;
-    font-family: monospace;
+    font-family: var(--font-mono);
     resize: vertical;
-    line-height: 1.4;
+    line-height: 1.5;
     font-size: 14px;
     color: var(--text-color);
     background-color: var(--input-bg);
@@ -106,50 +159,73 @@ textarea {
 textarea:focus {
     border-color: var(--button-bg);
     outline: none;
-    box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.2);
+    box-shadow: 0 0 0 2px var(--cell-hover);
 }
 
 .button-group {
     display: flex;
     gap: 10px;
     flex-wrap: wrap;
+    align-items: center;
     margin: 15px 0;
 }
 
+/* Secondary by default, the one primary action is called out below */
 button {
-    padding: 10px 20px;
-    background-color: var(--button-bg);
-    color: white;
+    padding: 10px 18px;
+    font-family: inherit;
+    font-size: 14px;
+    background-color: var(--surface);
+    color: var(--text-color);
     border: none;
     border-radius: 4px;
     cursor: pointer;
-    transition: background-color 0.3s;
+    transition: background-color 0.2s;
 }
 
 button:hover {
-    background-color: var(--button-hover);
+    background-color: var(--surface-hover);
 }
 
 button:disabled {
-    background-color: #666666;
+    background-color: var(--button-disabled);
+    color: var(--bg-color);
     cursor: not-allowed;
+}
+
+#convertBtn {
+    background-color: var(--button-bg);
+    color: var(--button-text);
+    font-weight: bold;
+}
+
+#convertBtn:hover {
+    background-color: var(--button-hover);
+}
+
+/* Hidden until a table exists, JS takes over from there */
+#saveFormattedBtn, #saveMinifiedBtn, #exportCsvBtn {
+    display: none;
 }
 
 .sample-btn {
     margin-top: 10px;
-    padding: 8px 16px;
-    background-color: #007bff;
-    color: #fff;
-    border: none;
-    border-radius: 4px;
-    cursor: pointer;
-}
-.sample-btn:hover {
-    background-color: #0056b3;
+    padding: 6px 10px;
+    font-size: 13px;
+    background-color: transparent;
+    color: var(--link-color);
 }
 
-#saveFormattedBtn, #saveMinifiedBtn, #exportCsvBtn {
-    display: none;
+.sample-btn:hover {
+    background-color: var(--cell-hover);
+    color: var(--link-hover);
+}
+
+button:focus-visible,
+input:focus-visible,
+[contenteditable="true"]:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 1px;
 }
 
 .filter-container {
@@ -159,10 +235,12 @@ button:disabled {
 #filterInput {
     width: 100%;
     padding: 8px;
+    font-family: inherit;
     border: 1px solid var(--input-border);
     border-radius: 4px;
     background-color: var(--input-bg);
     color: var(--text-color);
+    box-sizing: border-box;
 }
 
 td.filtered, li.filtered {
@@ -174,26 +252,40 @@ td.highlight, li.highlight {
     transition: background-color 0.3s;
 }
 
+/* The table is the workspace, so it breaks out of the text width and uses
+   the full window */
 .container {
     width: 100%;
+    margin: 0 0 20px;
+    padding: 0 20px;
+    box-sizing: border-box;
     overflow-x: auto;
-    margin-top: 20px;
 }
 
 .table-wrapper {
-    margin-bottom: 20px;
+    margin-bottom: 26px;
+}
+
+.table-wrapper[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted-color);
+    margin-bottom: 6px;
 }
 
 table {
     width: 100%;
     border-collapse: collapse;
-    margin: 20px 0;
+    margin: 0;
 }
 
 th, td {
     border: 1px solid var(--border-color);
-    padding: 8px;
+    padding: 7px 10px;
     text-align: left;
+    vertical-align: top;
     word-wrap: break-word;
     overflow-wrap: break-word;
     max-width: 100%;
@@ -201,23 +293,62 @@ th, td {
 
 th {
     background-color: var(--table-header-bg);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: bold;
+    color: var(--key-color);
+    white-space: nowrap;
+}
+
+td {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+/* Value types, so a row can be read at a glance */
+[data-type="string"] { color: var(--type-string); }
+[data-type="number"] { color: var(--type-number); }
+[data-type="boolean"] { color: var(--type-boolean); }
+[data-type="null"] { color: var(--type-null); font-style: italic; }
+
+/* Editable places react to the pointer, everything else does not */
+[contenteditable="true"] {
+    cursor: text;
+}
+
+td[contenteditable="true"]:hover,
+li[contenteditable="true"]:hover,
+ul[contenteditable="true"] > li:hover {
+    background-color: var(--cell-hover);
+}
+
+[contenteditable="true"]:focus {
+    background-color: var(--cell-hover);
+    outline: 2px solid var(--focus-color);
+    outline-offset: -2px;
 }
 
 .nested {
-    margin: 5px;
+    margin: 0;
 }
 
 .nested table {
     margin: 0;
 }
 
+/* Depth as a shade, not as another box */
+.nested > table { background-color: var(--nest-1); }
+.nested .nested > table { background-color: var(--nest-2); }
+.nested .nested .nested > table { background-color: var(--nest-3); }
+
 .array-list {
     margin: 0;
-    padding-left: 20px;
+    padding-left: 18px;
 }
 
 .array-list > li {
-    padding: 2px 0;
+    padding: 1px 0;
 }
 
 .error {
@@ -236,6 +367,8 @@ th {
 .pagination {
     text-align: center;
     margin: 10px 0;
+    color: var(--muted-color);
+    font-size: 14px;
 }
 
 .pagination button {
@@ -271,32 +404,53 @@ th {
     margin-left: 10px;
     display: inline-block;
 }
+
 .premium-section {
     margin-top: 10px;
-    padding: 10px;
-    background: #f8f9fa;
+    padding: 12px;
+    background: var(--surface);
+    color: var(--text-color);
     border-radius: 4px;
 }
+
 .premium-section span {
     margin-right: 10px;
     font-weight: bold;
 }
+
+.premium-section small {
+    color: var(--muted-color);
+    margin-top: 6px;
+}
+
+.premium-section a {
+    color: var(--link-color);
+}
+
 #userEmail {
     padding: 8px 12px;
     width: 220px;
-    border: 1px solid #ccc;
+    max-width: 100%;
+    font-family: inherit;
+    border: 1px solid var(--input-border);
     border-radius: 4px;
+    background-color: var(--input-bg);
+    color: var(--text-color);
 }
+
 #kofiLink {
+    display: inline-block;
     padding: 8px 12px;
     background-color: var(--button-bg);
-    color: #fff;
+    color: var(--button-text);
     text-decoration: none;
     border-radius: 4px;
 }
+
 #kofiLink:hover {
     background-color: var(--button-hover);
 }
+
 #exportCsvBtn {
     position: relative;
 }
@@ -307,17 +461,19 @@ th {
 
 @media (max-width: 768px) {
     .content { width: 95%; padding: 10px; }
+    .container { padding: 0 10px; }
     textarea { min-height: 300px; font-size: 13px; padding: 10px; }
-    .button-group { flex-direction: column; }
-    button { width: 100%; }
-    table { font-size: 14px; }
+    .button-group { flex-direction: column; align-items: stretch; }
+    .button-group > button { width: 100%; }
+    .premium-section { width: 100%; box-sizing: border-box; }
+    table { font-size: 13px; }
     th, td { padding: 6px; }
 }
 
 @media (max-width: 480px) {
     .content { width: 100%; padding: 10px; }
     textarea { min-height: 200px; font-size: 12px; }
-    h1 { font-size: 24px; text-align: center; }
+    h1 { font-size: 22px; }
     table { font-size: 12px; }
     th, td { padding: 4px; }
 }

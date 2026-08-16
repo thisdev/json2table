@@ -44,13 +44,17 @@
         </div>
         <a id="kofiLink" href="https://ko-fi.com/s/453f86f84a" target="_blank" style="display: none;">Buy Now (9,99 €)</a>
         <div id="error" class="error"></div>
+    </div>
+
+    <!-- Outside .content on purpose: the table is the workspace and uses the
+         full window width, not the reading width. The filter belongs to the
+         table, so it lines up with it. -->
+    <div class="container">
         <div class="filter-container">
             <input type="text" id="filterInput" placeholder="Filter table...">
         </div>
-        <div class="container">
-            <div id="tableContainer"></div>
-            <div id="pagination" class="pagination"></div>
-        </div>
+        <div id="tableContainer"></div>
+        <div id="pagination" class="pagination"></div>
     </div>
 
     <footer class="footer">

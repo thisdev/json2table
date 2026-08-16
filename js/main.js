@@ -24,6 +24,19 @@ function formatLeaf(value) {
     return String(value);
 }
 
+// Helper function: Names the JSON type of a leaf so the stylesheet can colour it
+function leafType(value) {
+    if (value === null) return 'null';
+    return typeof value;
+}
+
+// Helper function: Attributes for a cell or list entry that holds a plain value.
+// Containers get nothing, they are edited through the cells nested inside them.
+function leafAttrs(value) {
+    if (Array.isArray(value) || isPlainObject(value)) return '';
+    return ` data-type="${leafType(value)}" contenteditable="true"`;
+}
+
 // Helper function: Converts an edited cell text back to its original type
 function parseLeaf(text) {
     const value = text.trim();
@@ -50,11 +63,10 @@ function renderValue(value) {
 function renderArray(array) {
     const allScalar = array.every(item => !Array.isArray(item) && !isPlainObject(item));
     const items = array.map(item => {
-        if (Array.isArray(item) || isPlainObject(item)) {
-            return `<li>${renderValue(item)}</li>`;
-        }
-        const editable = allScalar ? '' : ' contenteditable="true"';
-        return `<li${editable}>${escapeHtml(formatLeaf(item))}</li>`;
+        // A list of plain values stays editable as a whole, so its entries only
+        // carry the type and not their own contenteditable
+        const attrs = allScalar ? ` data-type="${leafType(item)}"` : leafAttrs(item);
+        return `<li${attrs}>${renderValue(item)}</li>`;
     }).join('');
     return `<ul class="array-list"${allScalar ? ' contenteditable="true"' : ''}>${items}</ul>`;
 }
@@ -66,8 +78,7 @@ function renderObject(data) {
     const head = keys.map(key => `<th>${escapeHtml(key)}</th>`).join('');
     const body = keys.map(key => {
         const value = data[key];
-        const editable = (Array.isArray(value) || isPlainObject(value)) ? '' : ' contenteditable="true"';
-        return `<td data-key="${escapeHtml(key)}"${editable}>${renderValue(value)}</td>`;
+        return `<td data-key="${escapeHtml(key)}"${leafAttrs(value)}>${renderValue(value)}</td>`;
     }).join('');
     return `<table><thead><tr>${head}</tr></thead><tbody><tr>${body}</tr></tbody></table>`;
 }
@@ -76,9 +87,8 @@ function renderObject(data) {
 // a single "value" column so they survive the round trip as well
 function renderItem(item) {
     if (isPlainObject(item)) return renderObject(item);
-    const editable = Array.isArray(item) ? '' : ' contenteditable="true"';
     return `<table><thead><tr><th>value</th></tr></thead>`
-        + `<tbody><tr><td class="value-cell"${editable}>${renderValue(item)}</td></tr></tbody></table>`;
+        + `<tbody><tr><td class="value-cell"${leafAttrs(item)}>${renderValue(item)}</td></tr></tbody></table>`;
 }
 
 // Reads a single cell or list entry back into a JSON value
@@ -143,9 +153,13 @@ function renderTable(data, page = 1, perPage = PER_PAGE) {
     const paginatedData = data.slice(start, start + perPage);
 
     window.currentPage = currentPage;
-    tableContainer.innerHTML = paginatedData.map((item, idx) =>
-        `<div class="table-wrapper" data-index="${start + idx}">${renderItem(item)}</div>`
-    ).join('');
+    // A single entry needs no number, several do
+    const numbered = data.length > 1;
+    tableContainer.innerHTML = paginatedData.map((item, idx) => {
+        const index = start + idx;
+        const label = numbered ? ` data-label="#${index + 1}"` : '';
+        return `<div class="table-wrapper" data-index="${index}"${label}>${renderItem(item)}</div>`;
+    }).join('');
 
     // Pagination controls
     pagination.innerHTML = '';
@@ -409,6 +423,25 @@ Offline JSON2Table editor tool:
             document.getElementById('error').textContent = '';
             window.currentData = null;
         }
+    });
+
+    // Keep the type colour in sync while a value is being edited
+    document.getElementById('tableContainer').addEventListener('input', (event) => {
+        const target = event.target;
+        if (!target || !target.closest) return;
+
+        const list = target.closest('ul.array-list');
+        if (list) {
+            list.querySelectorAll(':scope > li').forEach(item => {
+                if (!item.querySelector('table, ul.array-list')) {
+                    item.dataset.type = leafType(parseLeaf(item.textContent));
+                }
+            });
+            return;
+        }
+
+        const leaf = target.closest('[data-type]');
+        if (leaf) leaf.dataset.type = leafType(parseLeaf(leaf.textContent));
     });
 
     document.getElementById('convertBtn').addEventListener('click', convertToTable);
